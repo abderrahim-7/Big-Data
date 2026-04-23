@@ -1,0 +1,170 @@
+version: "3.8"
+
+services:
+  # ======================
+  # MYSQL DATABASE
+  # ======================
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    hostname: mysql
+    environment:
+      - MYSQL_ROOT_PASSWORD=root
+      - MYSQL_DATABASE=retail_db
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  # ======================
+  # HDFS - NAMENODE
+  # ======================
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: namenode
+    hostname: namenode
+    environment:
+      - CLUSTER_NAME=lab
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+    ports:
+      - "9870:9870"
+    volumes:
+      - namenode:/hadoop/dfs/name
+
+  # ======================
+  # HDFS - DATANODE 1
+  # ======================
+  datanode1:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: datanode1
+    hostname: datanode1
+    environment:
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - SERVICE_PRECONDITION=namenode:9000
+    depends_on:
+      - namenode
+    volumes:
+      - datanode1:/hadoop/dfs/data
+
+  # ======================
+  # HDFS - DATANODE 2
+  # ======================
+  datanode2:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: datanode2
+    hostname: datanode2
+    environment:
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - SERVICE_PRECONDITION=namenode:9000
+    depends_on:
+      - namenode
+    volumes:
+      - datanode2:/hadoop/dfs/data
+
+  # ======================
+  # SPARK MASTER
+  # ======================
+  spark-master:
+    image: apache/spark:3.5.0
+    container_name: spark-master
+    hostname: spark-master
+    command: >
+      bash -c "
+      /opt/spark/sbin/start-master.sh &&
+      tail -f /opt/spark/logs/*"
+    ports:
+      - "7077:7077"
+      - "8080:8080"
+
+  # ======================
+  # SPARK WORKER 1
+  # ======================
+  spark-worker1:
+    image: apache/spark:3.5.0
+    container_name: spark-worker1
+    hostname: spark-worker1
+    depends_on:
+      - spark-master
+    command: >
+      bash -c "
+      sleep 10 &&
+      /opt/spark/sbin/start-worker.sh spark://spark-master:7077 &&
+      tail -f /opt/spark/logs/*"
+
+  # ======================
+  # SPARK WORKER 2
+  # ======================
+  spark-worker2:
+    image: apache/spark:3.5.0
+    container_name: spark-worker2
+    hostname: spark-worker2
+    depends_on:
+      - spark-master
+    command: >
+      bash -c "
+      sleep 10 &&
+      /opt/spark/sbin/start-worker.sh spark://spark-master:7077 &&
+      tail -f /opt/spark/logs/*"
+
+  # ======================
+  # SPARK CLIENT
+  # ======================
+  spark-client:
+    image: apache/spark:3.5.0
+    container_name: spark-client
+    hostname: spark-client
+    stdin_open: true
+    tty: true
+    depends_on:
+      - spark-master
+      - namenode
+      - mysql
+    ports:
+      - "4040:4040"
+    volumes:
+      - ./jobs:/jobs 
+      - ./jars:/jars
+    command: tail -f /dev/null
+
+  # ======================
+  # POSTGRESQL
+  # ======================
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    hostname: postgres
+    environment:
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=admin
+      - POSTGRES_DB=retail_gold
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # ======================
+  # APACHE SUPERSET
+  # ======================
+  superset:
+    image: apache/superset:latest
+    container_name: superset
+    hostname: superset
+    ports:
+      - "8088:8088"
+    depends_on:
+      - postgres
+    environment:
+      - SUPERSET_SECRET_KEY=mysecretkey123
+      - SQLALCHEMY_DATABASE_URI=postgresql+psycopg2://admin:admin@postgres:5432/retail_gold
+    volumes:
+      - superset_data:/app/superset_home
+    command: >
+      bash -c "pip install psycopg2-binary && superset db upgrade && superset fab create-admin --username admin --firstname Admin --lastname User --email admin@example.com --password admin && superset init && superset run -h 0.0.0.0 -p 8088"
+
+volumes:
+  namenode:
+  datanode1:
+  datanode2:
+  mysql_data:
+  superset_data:
+  postgres_data:
